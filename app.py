@@ -994,12 +994,10 @@ def auth_session(
     user = public_user(access_token) if access_token else None
     if access_token and user:
         response = RedirectResponse(target, status_code=303)
-        set_cookie(
-            response,
-            request,
-            access_token,
-            refresh_token or request.cookies.get(REFRESH_COOKIE, ""),
-        )
+        set_cookie(response, request, access_token)
+        # No conservar el refresh de OSAP: lo rota OSAP y compartirlo rompe
+        # ambas sesiones. El blog vuelve a pedir handoff cuando caduque.
+        response.delete_cookie(REFRESH_COOKIE, path="/")
         set_session(response, user)
         return response
     candidate = refresh_tokens(
@@ -1011,12 +1009,8 @@ def auth_session(
         user = public_user(str(candidate["access_token"]))
         if user:
             response = RedirectResponse(target, status_code=303)
-            set_cookie(
-                response,
-                request,
-                str(candidate["access_token"]),
-                str(candidate["refresh_token"]),
-            )
+            set_cookie(response, request, str(candidate["access_token"]))
+            response.delete_cookie(REFRESH_COOKIE, path="/")
             set_session(response, user)
             return response
     if access_token:
