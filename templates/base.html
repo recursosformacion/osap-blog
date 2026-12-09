@@ -42,10 +42,10 @@
       <span class="session">
         {% if user %}
           <span class="dot"></span>{{ user_name }}
-          <a class="btn secondary" href="/logout">Salir</a>
+          <a class="btn secondary" id="blog-logout-link" href="/logout">Salir</a>
         {% else %}
           <span>Lectura pública</span>
-          <a class="btn primary" href="{{ login_url }}">Entrar con OSAP</a>
+          <a class="btn primary" id="blog-login-link" href="{{ login_url }}">Entrar con OSAP</a>
         {% endif %}
       </span>
     </div>
@@ -79,5 +79,38 @@
     </aside>
   </div>
 </div>
+<script>
+(function () {
+  var host = (location.hostname || "").toLowerCase();
+  if (host !== "openmusicrepository.com" && !host.endsWith(".openmusicrepository.com")) return;
+  var authOrigin = "https://auth.openmusicrepository.com";
+  var logoutEl = document.getElementById("blog-logout-link");
+  if (logoutEl) {
+    logoutEl.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      fetch(authOrigin + "/auth/sso/logout", { method: "POST", credentials: "include" })
+        .catch(function () {})
+        .finally(function () { location.assign(logoutEl.getAttribute("href") || "/logout"); });
+    });
+    return;
+  }
+  var loginEl = document.getElementById("blog-login-link");
+  if (!loginEl) return;
+  try {
+    var last = Number(sessionStorage.getItem("osap.blog.sso_checked_at") || "0");
+    if (Date.now() - last < 60000) return;
+  } catch (e) {}
+  fetch(authOrigin + "/auth/session", { credentials: "include" })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      if (data && data.authenticated === true) {
+        try { sessionStorage.setItem("osap.blog.sso_checked_at", String(Date.now())); } catch (e) {}
+        var href = loginEl.getAttribute("href");
+        if (href) location.assign(href);
+      }
+    })
+    .catch(function () {});
+})();
+</script>
 </body>
 </html>
