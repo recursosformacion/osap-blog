@@ -52,7 +52,7 @@ from pymysql.cursors import DictCursor
 from share_icons import share_targets
 
 BASE_DIR = Path(__file__).resolve().parent
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 
 
 def _load_config() -> dict[str, Any]:
@@ -833,7 +833,8 @@ def render(
         "site_description": SITE_DESCRIPTION,
         "canonical": f"{PUBLIC_URL}{request.url.path}",
         "feed_url": f"{PUBLIC_URL}/feed",
-        "login_url": f"{OSAP_URL}/?auth=login&return_to=blog",
+        "login_url": "/login",
+        "sso_url": f"{OSAP_URL}/?auth=login&return_to=blog",
         "session_error": request.query_params.get("session") == "error",
     }
     base.update(context)
@@ -1152,13 +1153,73 @@ def auth_session(
 
 
 @app.get("/login", response_class=HTMLResponse)
-def login_page(request: Request, error: str = "") -> HTMLResponse:
+def login_page(request: Request, error: str = "", next: str = "/admin") -> HTMLResponse:
+    target = _safe_local_redirect(next, "/admin")
     return render(
         request,
         "login.html",
         error=error,
+        email="",
+        next_path=target,
         canonical=f"{PUBLIC_URL}/login",
     )
+
+
+@app.post("/login", response_class=HTMLResponse)
+def login_submit(
+    request: Request,
+    email: str = Form(...),
+    password: str = Form(...),
+    next: str = Form("/admin"),
+) -> HTMLResponse:
+    target = _safe_local_redirect(next, "/admin")
+    email = email.strip()
+
+    def failure(code: str, status_code: int) -> HTMLResponse:
+        return render(
+            request,
+            "login.html",
+            error=code,
+            email=email,
+            next_path=target,
+            canonical=f"{PUBLIC_URL}/login",
+            status_code=status_code,
+        )
+
+    forwarded = request.headers.get("cf-connecting-ip") or (
+        request.client.host if request.client else ""
+    )
+    headers = {"X-Forwarded-For": forwarded, "X-Real-IP": forwarded} if forwarded else {}
+    try:
+        response = httpx.post(
+            f"{AUTH_BASE}/auth/login",
+            json={"email": email, "password": password},
+            headers=headers,
+            timeout=8.0,
+        )
+    except httpx.HTTPError:
+        return failure("auth", 502)
+    if response.status_code == 429:
+        return failure("rate", 429)
+    if response.status_code in {400, 401, 403}:
+        return failure("credentials", 401)
+    if response.status_code != 200:
+        return failure("account", 403)
+    try:
+        data = response.json()
+    except ValueError:
+        return failure("auth", 502)
+    access_token = str(data.get("access_token") or "")
+    refresh_token = str(data.get("refresh_token") or "")
+    if not access_token or not refresh_token:
+        return failure("account", 403)
+    user = public_user(access_token)
+    if not user:
+        return failure("auth", 502)
+    result = RedirectResponse(target, status_code=303)
+    set_cookie(result, request, access_token, refresh_token)
+    set_session(result, user)
+    return result
 
 
 @app.get("/logout")

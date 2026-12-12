@@ -4,20 +4,37 @@
 {% block content %}
 <section class="card login-card">
   <p class="eyebrow">Cuenta OSAP</p>
-  <h1>Entrar para editar</h1>
-  {% if error %}
+  <h1>Entrar</h1>
+  {% if error == 'credentials' %}
+  <p class="notice error">Correo o contraseña incorrectos.</p>
+  {% elif error == 'rate' %}
+  <p class="notice error">Demasiados intentos. Espera unos minutos e inténtalo de nuevo.</p>
+  {% elif error == 'account' %}
+  <p class="notice error">Tu cuenta OSAP no puede iniciar sesión ahora mismo. Revisa el correo de verificación o completa el alta.</p>
+  {% elif error == 'auth' %}
+  <p class="notice error">No se pudo conectar con OSAP auth. Inténtalo de nuevo en unos minutos.</p>
+  {% elif error %}
   <p class="notice error">La sesión de OSAP no llegó al blog o ya no es válida. Vuelve a iniciar sesión.</p>
   {% endif %}
   <p class="lede">
     La lectura y los comentarios públicos no necesitan cuenta. Para crear o editar artículos,
     el blog delega la identidad en OSAP.
   </p>
-  <p>
-    <a class="btn primary" href="{{ login_url }}">Entrar con OSAP</a>
-  </p>
+  <form class="login-form" method="post" action="/login">
+    <input type="hidden" name="next" value="{{ next_path }}">
+    <label for="login-email">Correo</label>
+    <input id="login-email" name="email" type="email" value="{{ email or '' }}"
+           autocomplete="username" required>
+    <label for="login-password">Contraseña</label>
+    <input id="login-password" name="password" type="password"
+           autocomplete="current-password" required>
+    <button class="btn primary" type="submit">Entrar</button>
+  </form>
+  <p class="login-divider">o</p>
+  <p><a class="btn secondary" href="{{ sso_url }}">Entrar con OSAP</a></p>
   <p class="hint">
-    Al volver desde OSAP, la sesión se transfiere al blog y se abre la administración.
-    Si OSAP no está disponible, puedes seguir leyendo la portada pública.
+    «Entrar con OSAP» transfiere la sesión ya abierta del ecosistema. Al volver,
+    se abre el escritorio del blog.
   </p>
 </section>
 {% endblock %}

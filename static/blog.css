@@ -248,3 +248,13 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .status.rejected{background:#fdecec;color:#9b1c1c}
 .card-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .card-head h2{margin:0}
+
+/* Editor: barra fija y contenido con scroll propio para no perder la primera línea. */
+.editor-card{display:flex;flex-direction:column;overflow:visible}
+.toolbar{position:sticky;top:60px;z-index:4;flex:0 0 auto}
+.editor{flex:1 1 auto;min-height:46vh;max-height:calc(100vh - 240px);overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;word-break:break-word;scroll-padding-top:12px}
+.editor>*:first-child{margin-top:0}
+.login-form{display:flex;flex-direction:column;gap:10px;max-width:360px;margin:14px 0}
+.login-form label{font-size:12px;font-weight:600;color:var(--muted)}
+.login-form input{width:100%;padding:10px 11px;border:1px solid #c8d0c9;border-radius:7px;font:inherit}
+.login-divider{margin:16px 0;color:var(--muted);font-size:13px}

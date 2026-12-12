@@ -58,8 +58,15 @@
 
   document.querySelectorAll(".toolbar [data-cmd]").forEach((button) => {
     button.addEventListener("click", () => {
-      editor.focus();
       const command = button.dataset.cmd;
+      if (command === "createLink") {
+        const selection = window.getSelection();
+        if (!selection || selection.isCollapsed || !editor.contains(selection.anchorNode)) {
+          announce("Selecciona el texto que quieres enlazar");
+          return;
+        }
+      }
+      editor.focus();
       if (command === "createLink") {
         const href = window.prompt("URL del enlace", "https://");
         if (href) document.execCommand("createLink", false, href);
@@ -160,6 +167,37 @@
     button.addEventListener("click", () => sizeImage(button.dataset.size));
   });
 
+  const findSelectedImage = () => {
+    const selection = window.getSelection();
+    const anchor = selection && selection.anchorNode;
+    const element =
+      anchor instanceof HTMLElement ? anchor : anchor && anchor.parentElement;
+    if (!element) return null;
+    const image = element.closest("img") || element.querySelector("img");
+    return image && editor.contains(image) ? image : null;
+  };
+
+  const altButton = document.getElementById("image-alt-button");
+  if (altButton) {
+    altButton.addEventListener("click", () => {
+      editor.focus();
+      const image = findSelectedImage();
+      if (!image) {
+        announce("Selecciona una imagen dentro del editor");
+        return;
+      }
+      const value = window.prompt(
+        "Texto alternativo (alt) para SEO:",
+        image.alt || "",
+      );
+      if (value === null) return;
+      image.alt = value.trim();
+      sync();
+      scheduleDraft();
+      announce("Texto alternativo actualizado");
+    });
+  }
+
   const faqButton = document.getElementById("faq-button");
   if (faqButton) {
     faqButton.addEventListener("click", () => {
@@ -184,7 +222,9 @@
       announce("Subiendo imagen…");
       try {
         const payload = await uploadImage(file);
-        insertImage(payload.url, file.name.replace(/\.[^.]+$/, ""));
+        const suggested = file.name.replace(/\.[^.]+$/, "");
+        const alt = window.prompt("Texto alternativo (alt) para SEO:", suggested);
+        insertImage(payload.url, alt === null ? suggested : alt.trim());
         announce("Imagen insertada");
       } catch (error) {
         announce(error.message || "No se pudo subir la imagen");
@@ -201,7 +241,8 @@
         announce("Usa una URL http(s) o /media/");
         return;
       }
-      insertImage(url, "Imagen");
+      const alt = window.prompt("Texto alternativo (alt) para SEO:", "Imagen");
+      insertImage(url, alt === null ? "Imagen" : alt.trim());
       sync();
     });
   }
@@ -261,7 +302,11 @@
         img.loading = "lazy";
         button.appendChild(img);
         button.addEventListener("click", () => {
-          insertImage(item.url, item.name || "Imagen");
+          const alt = window.prompt(
+            "Texto alternativo (alt) para SEO:",
+            item.name || "Imagen",
+          );
+          insertImage(item.url, alt === null ? (item.name || "Imagen") : alt.trim());
           closeMedia();
         });
         mediaGrid.appendChild(button);

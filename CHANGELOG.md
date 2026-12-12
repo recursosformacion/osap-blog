@@ -1,5 +1,16 @@
 # Changelog — OSAP Blog
 
+## 1.5.0 — 2026-12-12
+
+- Editor: barra de formato fija al hacer scroll, contenido con scroll interno
+  (la primera línea ya no se pierde), ajuste de palabras largas y edición del
+  `alt` de las imágenes (SEO) al insertarlas o con el botón «Alt».
+- «Enlace» actúa sobre el texto seleccionado y «Imagen URL» queda separado para
+  no convertir por error el texto en una imagen.
+- Login propio del blog en `/login` con correo y contraseña de OSAP; sesión y
+  refresh propios del blog, y SSO «Entrar con OSAP» como alternativa. La cabecera
+  muestra «Entrar» y el dashboard sigue en `/admin`.
+
 ## 1.4.0 — 2026-12-12
 
 - Escritorio de administración: contadores de artículos (publicados, programados,

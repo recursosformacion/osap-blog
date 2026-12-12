@@ -45,7 +45,7 @@
           <a class="btn secondary" id="blog-logout-link" href="/logout">Salir</a>
         {% else %}
           <span>Lectura pública</span>
-          <a class="btn primary" id="blog-login-link" href="{{ login_url }}">Entrar con OSAP</a>
+          <a class="btn primary" id="blog-login-link" href="{{ login_url }}" data-sso-url="{{ sso_url }}">Entrar</a>
         {% endif %}
       </span>
     </div>
@@ -60,7 +60,7 @@
       <div class="content">
         {% if session_error %}
         <div class="notice error">
-          La sesión de OSAP no se pudo transferir. Pulsa <a href="{{ login_url }}">Entrar con OSAP</a> para reintentarlo.
+          La sesión de OSAP no se pudo transferir. Pulsa <a href="{{ login_url }}">Entrar</a> para reintentarlo.
         </div>
         {% endif %}
         {% block content %}{% endblock %}
@@ -105,7 +105,7 @@
     .then(function (data) {
       if (data && data.authenticated === true) {
         try { sessionStorage.setItem("osap.blog.sso_checked_at", String(Date.now())); } catch (e) {}
-        var href = loginEl.getAttribute("href");
+        var href = loginEl.getAttribute("data-sso-url") || loginEl.getAttribute("href");
         if (href) location.assign(href);
       }
     })
