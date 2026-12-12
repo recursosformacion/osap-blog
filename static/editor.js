@@ -24,6 +24,32 @@
     window.setTimeout(() => { status.textContent = ""; }, 3000);
   };
 
+  let selectedImage = null;
+  const clearImageSelection = () => {
+    if (selectedImage && selectedImage.classList) {
+      selectedImage.classList.remove("editor-image-selected");
+    }
+    selectedImage = null;
+  };
+  const selectImage = (image) => {
+    clearImageSelection();
+    selectedImage = image;
+    if (image && image.classList) image.classList.add("editor-image-selected");
+  };
+  editor.addEventListener("click", (event) => {
+    const target = event.target;
+    const image =
+      target instanceof HTMLElement
+        ? target.closest("img") || target.closest("figure")?.querySelector("img")
+        : null;
+    if (image && editor.contains(image)) {
+      event.preventDefault();
+      selectImage(image);
+    } else {
+      clearImageSelection();
+    }
+  });
+
   const insertImage = (url, alt) => {
     const figure = document.createElement("figure");
     figure.className = "align-center";
@@ -33,6 +59,8 @@
     figure.appendChild(img);
     editor.focus();
     document.execCommand("insertHTML", false, figure.outerHTML);
+    const images = editor.querySelectorAll("img");
+    if (images.length) selectImage(images[images.length - 1]);
     sync();
     scheduleDraft();
   };
@@ -108,8 +136,11 @@
 
   const alignImage = (className) => {
     editor.focus();
-    const selection = window.getSelection();
-    let node = selection && selection.anchorNode;
+    let node = selectedImage;
+    if (!node) {
+      const selection = window.getSelection();
+      node = selection && selection.anchorNode;
+    }
     while (node && node !== editor && !(node instanceof HTMLImageElement) && !(node instanceof HTMLElement && node.tagName === "FIGURE")) {
       node = node.parentNode;
     }
@@ -135,8 +166,11 @@
   });
 
   const selectedFigure = () => {
-    const selection = window.getSelection();
-    let node = selection && selection.anchorNode;
+    let node = selectedImage;
+    if (!node) {
+      const selection = window.getSelection();
+      node = selection && selection.anchorNode;
+    }
     while (node && node !== editor && !(node instanceof HTMLImageElement) && !(node instanceof HTMLElement && node.tagName === "FIGURE")) {
       node = node.parentNode;
     }
@@ -168,6 +202,7 @@
   });
 
   const findSelectedImage = () => {
+    if (selectedImage && editor.contains(selectedImage)) return selectedImage;
     const selection = window.getSelection();
     const anchor = selection && selection.anchorNode;
     const element =

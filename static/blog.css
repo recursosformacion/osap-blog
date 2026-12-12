@@ -258,3 +258,5 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .login-form label{font-size:12px;font-weight:600;color:var(--muted)}
 .login-form input{width:100%;padding:10px 11px;border:1px solid #c8d0c9;border-radius:7px;font:inherit}
 .login-divider{margin:16px 0;color:var(--muted);font-size:13px}
+
+.editor img.editor-image-selected{outline:2px solid var(--green);outline-offset:2px}
