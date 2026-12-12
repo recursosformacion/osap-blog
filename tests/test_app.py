@@ -7,6 +7,7 @@ from starlette.requests import Request
 import app as blog_app
 from app import (
     BLOG_TZ,
+    can_edit,
     faq_schema_json,
     optimize_image,
     parse_publish_at,
@@ -81,6 +82,15 @@ def test_sanitize_keeps_editor_colors_and_sizes() -> None:
     assert "color:#ff0000" in clean
     assert "font-size:large" in clean
     assert "position" not in clean
+
+
+def test_can_edit_requires_configured_role(monkeypatch) -> None:
+    monkeypatch.setattr(blog_app, "EDITOR_ROLES", ["admin"])
+    assert can_edit({"roles": ["admin"]}) is True
+    assert can_edit({"roles": ["user"]}) is False
+    assert can_edit(None) is False
+    monkeypatch.setattr(blog_app, "EDITOR_ROLES", [])
+    assert can_edit({"roles": ["admin"]}) is False
 
 
 def test_parse_publish_at_uses_blog_timezone() -> None:

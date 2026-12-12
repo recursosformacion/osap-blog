@@ -1,5 +1,13 @@
 # Changelog — OSAP Blog
 
+## 1.3.1 — 2026-12-12
+
+- `/admin`, alta y edición redirigen a `/login` (auth OSAP) cuando no hay sesión;
+  el 403 queda reservado a cuentas autenticadas sin rol editor.
+- La lista de roles con permiso de edición se configura en `editor.roles`
+  (producción: `["admin", "editor"]`); antes estaba vacía y bloqueaba a todos.
+- El acceso sigue siendo SSO: `/login` → «Entrar con OSAP» → handoff → `/admin`.
+
 ## 1.3.0 — 2026-12-12
 
 - Editor de texto: tamaño de letra y color, además de negrita, cursiva, títulos,

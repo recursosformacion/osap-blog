@@ -52,7 +52,7 @@ from pymysql.cursors import DictCursor
 from share_icons import share_targets
 
 BASE_DIR = Path(__file__).resolve().parent
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 
 
 def _load_config() -> dict[str, Any]:
@@ -586,6 +586,11 @@ def can_edit(user: dict[str, Any] | None) -> bool:
         return False
     roles = {str(role) for role in (user.get("roles") or [])}
     return bool(roles & set(EDITOR_ROLES))
+
+
+def _login_redirect(next_path: str) -> RedirectResponse:
+    """Manda a la página de acceso conservando el destino editorial."""
+    return RedirectResponse(f"/login?next={quote(next_path)}", status_code=303)
 
 
 def _safe_local_redirect(value: str, default: str) -> str:
@@ -1203,6 +1208,8 @@ def create_comment(
 @app.get("/admin", response_class=HTMLResponse)
 def admin(request: Request) -> HTMLResponse:
     user = current_user(request)
+    if not user:
+        return _login_redirect("/admin")
     if not can_edit(user):
         return render(request, "forbidden.html", status_code=403)
     with db() as conn, conn.cursor() as cur:
@@ -1220,7 +1227,10 @@ def admin(request: Request) -> HTMLResponse:
 
 @app.get("/admin/new", response_class=HTMLResponse)
 def new_article(request: Request) -> HTMLResponse:
-    if not can_edit(current_user(request)):
+    user = current_user(request)
+    if not user:
+        return _login_redirect("/admin/new")
+    if not can_edit(user):
         return render(request, "forbidden.html", status_code=403)
     return render(
         request,
@@ -1236,7 +1246,10 @@ def new_article(request: Request) -> HTMLResponse:
 
 @app.get("/admin/{article_id}/edit", response_class=HTMLResponse)
 def edit_article(request: Request, article_id: str) -> HTMLResponse:
-    if not can_edit(current_user(request)):
+    user = current_user(request)
+    if not user:
+        return _login_redirect(f"/admin/{article_id}/edit")
+    if not can_edit(user):
         return render(request, "forbidden.html", status_code=403)
     with db() as conn, conn.cursor() as cur:
         cur.execute("SELECT * FROM articles WHERE id=%s", (article_id,))
@@ -1266,8 +1279,10 @@ def save_article(
     publish_at_raw: str,
 ) -> RedirectResponse:
     user = current_user(request)
+    if not user:
+        return _login_redirect("/admin")
     if not can_edit(user):
-        return RedirectResponse("/login?error=session", status_code=303)
+        return render(request, "forbidden.html", status_code=403)
     title = title.strip()
     if not title:
         return RedirectResponse("/admin", status_code=303)
@@ -1392,6 +1407,8 @@ def update_article(
 @app.get("/admin/media")
 def list_media(request: Request) -> JSONResponse:
     user = current_user(request)
+    if not user:
+        return JSONResponse({"error": "Sesión requerida"}, status_code=401)
     if not can_edit(user):
         return JSONResponse({"error": "No autorizado"}, status_code=403)
     with db() as conn, conn.cursor() as cur:
@@ -1423,6 +1440,8 @@ def upload_media(
     request: Request, image: UploadFile = File(...)  # noqa: B008
 ) -> JSONResponse:
     user = current_user(request)
+    if not user:
+        return JSONResponse({"error": "Sesión requerida"}, status_code=401)
     if not can_edit(user):
         return JSONResponse({"error": "No autorizado"}, status_code=403)
     content_type = image.content_type or ""
@@ -1471,7 +1490,10 @@ def media(media_id: str) -> FileResponse:
 
 @app.post("/admin/comments/{comment_id}/{decision}")
 def moderate_comment(request: Request, comment_id: str, decision: str) -> RedirectResponse:
-    if not can_edit(current_user(request)) or decision not in {"approved", "rejected"}:
+    user = current_user(request)
+    if not user:
+        return _login_redirect("/admin")
+    if not can_edit(user) or decision not in {"approved", "rejected"}:
         return RedirectResponse("/admin", status_code=303)
     with db() as conn, conn.cursor() as cur:
         cur.execute("UPDATE comments SET status=%s WHERE id=%s", (decision, comment_id))
