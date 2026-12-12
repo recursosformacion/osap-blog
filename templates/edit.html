@@ -8,6 +8,10 @@
 </section>
 {% if request.query_params.get('error') == 'empty' %}
 <div class="notice error">El cuerpo está vacío. No se ha guardado el artículo; el borrador local se conserva.</div>
+{% elif request.query_params.get('error') == 'schedule' %}
+<div class="notice error">Indica una fecha y hora válidas para programar la publicación.</div>
+{% elif request.query_params.get('error') == 'schedule-past' %}
+<div class="notice error">La fecha de programación debe ser futura.</div>
 {% endif %}
 <form id="article-form" class="editor-layout" method="post"
       data-draft-key="{{ article.id if editing else 'new' }}"
@@ -45,6 +49,18 @@
         <button type="button" data-cmd="createLink" title="Enlace">↗</button>
         <button type="button" id="faq-button" title="Insertar bloque de preguntas frecuentes">FAQ</button>
         <span class="tool-sep"></span>
+        <select id="font-size" class="tool-select" aria-label="Tamaño de texto" title="Tamaño de texto">
+          <option value="">Tamaño</option>
+          <option value="2">Pequeño</option>
+          <option value="3">Normal</option>
+          <option value="4">Grande</option>
+          <option value="5">Muy grande</option>
+        </select>
+        <label class="tool-color" title="Color de texto">
+          <input id="text-color" type="color" value="#1f2933" aria-label="Color de texto">
+        </label>
+        <button type="button" data-cmd="removeFormat" title="Quitar formato">⌫</button>
+        <span class="tool-sep"></span>
         <button type="button" data-align="align-left" title="Imagen a la izquierda">◧</button>
         <button type="button" data-align="align-center" title="Imagen centrada">▣</button>
         <button type="button" data-align="align-right" title="Imagen a la derecha">◨</button>
@@ -65,11 +81,24 @@
   <aside class="editor-side card">
     <p class="eyebrow">Publicación</p>
     <p class="hint">Los cambios se guardan al pulsar un botón.</p>
+    <label for="publish_at">Fecha y hora ({{ blog_tz_label }})</label>
+    <input id="publish_at" name="publish_at" type="datetime-local" value="{{ publish_at_value }}">
     <button class="btn secondary" type="submit" name="publish" value="0">Guardar borrador</button>
-    <button class="btn primary" type="submit" name="publish" value="1">Publicar</button>
+    <button class="btn primary" type="submit" name="publish" value="1">Publicar ahora</button>
+    <button class="btn secondary" type="submit" name="publish" value="schedule">Programar</button>
     {% if article %}
-      <p class="hint">Estado: <span class="status {{ article.status }}">{{ article.status }}</span></p>
-      {% if article.status == 'published' %}<a href="/blog/{{ article.slug }}">Ver artículo</a>{% endif %}
+      <p class="hint">
+        Estado:
+        {% if article.status == 'published' and article.published_at and article.published_at > now %}
+          <span class="status scheduled">programado</span><br>{{ article.published_at | local_label }}
+        {% elif article.status == 'published' %}
+          <span class="status published">publicado</span>
+          {% if article.published_at %}<br>{{ article.published_at | local_label }}{% endif %}
+        {% else %}
+          <span class="status draft">borrador</span>
+        {% endif %}
+      </p>
+      {% if article.status == 'published' and article.published_at and article.published_at <= now %}<a href="/blog/{{ article.slug }}">Ver artículo</a>{% endif %}
     {% endif %}
   </aside>
 </form>

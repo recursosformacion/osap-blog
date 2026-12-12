@@ -23,13 +23,14 @@ import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from email.utils import format_datetime
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 import pymysql
@@ -51,7 +52,7 @@ from pymysql.cursors import DictCursor
 from share_icons import share_targets
 
 BASE_DIR = Path(__file__).resolve().parent
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.3.0"
 
 
 def _load_config() -> dict[str, Any]:
@@ -141,6 +142,61 @@ CLASSES = {
     "align-left", "align-right", "align-center", "media-wide",
     "media-25", "media-50", "media-75", "media-100",
 }
+ALLOWED_TAGS |= {"strike", "sub", "sup"}
+# Etiquetas donde se admite `style`, filtrado por `safe_style` (solo color, tamaño y alineación).
+STYLE_TAGS = {"p", "span", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "li"}
+_COLOR_HEX_RE = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{6})")
+_COLOR_RGB_RE = re.compile(
+    r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*[01]?(?:\.\d+)?\s*)?\)"
+)
+_NAMED_SIZES = {"x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"}
+_SIZE_RE = re.compile(r"(\d{1,3}(?:\.\d{1,2})?)(px|em|rem|%)")
+_SIZE_LIMITS = {"px": (8.0, 72.0), "em": (0.5, 4.0), "rem": (0.5, 4.0), "%": (50.0, 300.0)}
+_TEXT_ALIGNS = {"left", "right", "center", "justify"}
+
+
+def _normalize_color(value: str) -> str | None:
+    if _COLOR_HEX_RE.fullmatch(value):
+        return value
+    match = _COLOR_RGB_RE.fullmatch(value)
+    if match:
+        channels = [int(part) for part in match.groups()]
+        if all(0 <= channel <= 255 for channel in channels):
+            return "#{:02x}{:02x}{:02x}".format(*channels)
+    return None
+
+
+def _normalize_font_size(value: str) -> str | None:
+    if value in _NAMED_SIZES:
+        return value
+    match = _SIZE_RE.fullmatch(value)
+    if match:
+        low, high = _SIZE_LIMITS[match.group(2)]
+        if low <= float(match.group(1)) <= high:
+            return f"{match.group(1)}{match.group(2)}"
+    return None
+
+
+def safe_style(value: str) -> str:
+    """Filtra un atributo `style` dejando solo `color`, `font-size` y `text-align` válidos."""
+    rules: list[str] = []
+    for declaration in (value or "").split(";"):
+        prop, separator, raw = declaration.partition(":")
+        if not separator:
+            continue
+        prop = prop.strip().lower()
+        raw = raw.replace("!important", "").strip().lower()
+        if prop == "color":
+            color = _normalize_color(raw)
+            if color:
+                rules.append(f"color:{color}")
+        elif prop == "font-size":
+            size = _normalize_font_size(raw)
+            if size:
+                rules.append(f"font-size:{size}")
+        elif prop == "text-align" and raw in _TEXT_ALIGNS:
+            rules.append(f"text-align:{raw}")
+    return ";".join(rules)
 
 
 class BlogSanitizer(HTMLParser):
@@ -164,6 +220,10 @@ class BlogSanitizer(HTMLParser):
         )
         if cls:
             safe.append(("class", cls))
+        if tag in STYLE_TAGS:
+            style = safe_style(str(values.get("style") or ""))
+            if style:
+                safe.append(("style", style))
         if tag == "a":
             href = str(values.get("href") or "")
             parsed = urlparse(href)
@@ -374,6 +434,68 @@ def unique_slug(title: str) -> str:
 
 def utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _load_blog_timezone() -> tzinfo:
+    name = os.environ.get("OSAP_BLOG_TIMEZONE", "Europe/Madrid")
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return UTC
+
+
+# Zona horaria en la que el editor escribe las fechas de programación (la BD guarda UTC).
+BLOG_TZ: tzinfo = _load_blog_timezone()
+
+# Un artículo es público solo si está publicado y su fecha de publicación ya ha llegado;
+# así la programación no necesita ningún proceso en segundo plano.
+LIVE_SQL = (
+    "status='published' AND (published_at IS NULL OR published_at <= UTC_TIMESTAMP())"
+)
+
+
+def parse_publish_at(value: str | None) -> datetime | None:
+    """Convierte un `datetime-local` (hora del blog) a UTC naive; None si no es válido."""
+    raw = (value or "").strip()
+    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"):
+        try:
+            local = datetime.strptime(raw[:16], fmt).replace(tzinfo=BLOG_TZ)
+        except ValueError:
+            continue
+        return local.astimezone(UTC).replace(tzinfo=None)
+    return None
+
+
+def to_local(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC).astimezone(BLOG_TZ)
+
+
+def local_input(value: datetime | None) -> str:
+    local = to_local(value)
+    return local.strftime("%Y-%m-%dT%H:%M") if local else ""
+
+
+def local_label(value: datetime | None) -> str:
+    local = to_local(value)
+    return local.strftime("%d/%m/%Y %H:%M") if local else ""
+
+
+def resolve_publication(
+    mode: str,
+    current_published_at: datetime | None,
+    scheduled_at: datetime | None,
+    now: datetime,
+) -> tuple[str, datetime | None]:
+    """Estado y fecha de publicación según el botón pulsado (draft | publish | schedule)."""
+    if mode == "schedule":
+        return "published", scheduled_at
+    already_live = current_published_at is not None and current_published_at <= now
+    if mode == "publish":
+        return "published", current_published_at if already_live else now
+    # Borrador: conserva la fecha original si ya se publicó alguna vez; cancela una programación.
+    return "draft", current_published_at if already_live else None
 
 
 def public_user(token: str) -> dict[str, Any] | None:
@@ -640,6 +762,9 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="OSAP Blog", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+templates.env.filters["local_input"] = local_input
+templates.env.filters["local_label"] = local_label
+templates.env.globals["blog_timezone"] = str(BLOG_TZ)
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -747,7 +872,7 @@ async def ads_compose(request: Request) -> Response:
 def home(request: Request, page: int = 1, q: str = "", month: str = "") -> HTMLResponse:
     query = q.strip()[:120]
     page = max(1, page)
-    where = "status='published'"
+    where = LIVE_SQL
     params: list[Any] = []
     if query:
         where += " AND (title LIKE %s OR summary LIKE %s OR body_html LIKE %s)"
@@ -772,7 +897,7 @@ def home(request: Request, page: int = 1, q: str = "", month: str = "") -> HTMLR
         )
         articles = cur.fetchall()
         cur.execute(
-            "SELECT id, slug, title, published_at FROM articles WHERE status='published' "
+            f"SELECT id, slug, title, published_at FROM articles WHERE {LIVE_SQL} "
             "ORDER BY published_at DESC, created_at DESC LIMIT 5"
         )
         recent = cur.fetchall()
@@ -806,7 +931,7 @@ def archive(request: Request) -> HTMLResponse:
     with db() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT YEAR(published_at) AS year, MONTH(published_at) AS month, "
-            "COUNT(*) AS total FROM articles WHERE status='published' "
+            f"COUNT(*) AS total FROM articles WHERE {LIVE_SQL} "
             "GROUP BY year, month ORDER BY year DESC, month DESC"
         )
         months = cur.fetchall()
@@ -818,7 +943,7 @@ def feed() -> Response:
     with db() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT slug, title, summary, body_html, published_at FROM articles "
-            "WHERE status='published' ORDER BY published_at DESC, created_at DESC LIMIT 20"
+            f"WHERE {LIVE_SQL} ORDER BY published_at DESC, created_at DESC LIMIT 20"
         )
         articles = cur.fetchall()
     items = []
@@ -854,7 +979,7 @@ def feed() -> Response:
 def sitemap() -> Response:
     with db() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT slug, published_at FROM articles WHERE status='published' "
+            f"SELECT slug, published_at FROM articles WHERE {LIVE_SQL} "
             "ORDER BY published_at DESC"
         )
         articles = cur.fetchall()
@@ -895,7 +1020,10 @@ def robots() -> PlainTextResponse:
 @app.get("/blog/{slug}", response_class=HTMLResponse)
 def article_page(request: Request, slug: str, comment_status: str = "") -> HTMLResponse:
     with db() as conn, conn.cursor() as cur:
-        cur.execute("SELECT * FROM articles WHERE slug=%s AND status='published'", (slug,))
+        cur.execute(
+            f"SELECT * FROM articles WHERE slug=%s AND {LIVE_SQL}",
+            (slug,),
+        )
         article = cur.fetchone()
         if article is None:
             return render(request, "not_found.html", status_code=404)
@@ -907,7 +1035,7 @@ def article_page(request: Request, slug: str, comment_status: str = "") -> HTMLR
         comments = cur.fetchall()
         cur.execute(
             "SELECT id, slug, title, cover_url, published_at FROM articles "
-            "WHERE status='published' AND id<>%s "
+            f"WHERE {LIVE_SQL} AND id<>%s "
             "ORDER BY published_at DESC, created_at DESC LIMIT 3",
             (article["id"],),
         )
@@ -1085,14 +1213,25 @@ def admin(request: Request) -> HTMLResponse:
             "WHERE c.status='pending' ORDER BY c.created_at"
         )
         comments = cur.fetchall()
-    return render(request, "admin.html", articles=articles, comments=comments)
+    return render(
+        request, "admin.html", articles=articles, comments=comments, now=utcnow()
+    )
 
 
 @app.get("/admin/new", response_class=HTMLResponse)
 def new_article(request: Request) -> HTMLResponse:
     if not can_edit(current_user(request)):
         return render(request, "forbidden.html", status_code=403)
-    return render(request, "edit.html", article=None, body_html="", editing=False)
+    return render(
+        request,
+        "edit.html",
+        article=None,
+        body_html="",
+        editing=False,
+        publish_at_value="",
+        blog_tz_label=str(BLOG_TZ),
+        now=utcnow(),
+    )
 
 
 @app.get("/admin/{article_id}/edit", response_class=HTMLResponse)
@@ -1110,6 +1249,9 @@ def edit_article(request: Request, article_id: str) -> HTMLResponse:
         article=article,
         body_html=sanitize_html(article["body_html"]),
         editing=True,
+        publish_at_value=local_input(article["published_at"]),
+        blog_tz_label=str(BLOG_TZ),
+        now=utcnow(),
     )
 
 
@@ -1120,7 +1262,8 @@ def save_article(
     summary: str,
     body: str,
     cover_url: str,
-    publish: bool,
+    mode: str,
+    publish_at_raw: str,
 ) -> RedirectResponse:
     user = current_user(request)
     if not can_edit(user):
@@ -1142,9 +1285,28 @@ def save_article(
         target = f"/admin/{article_id}/edit?error=empty" if article_id else "/admin/new?error=empty"
         return RedirectResponse(target, status_code=303)
     now = utcnow()
+    scheduled_at = parse_publish_at(publish_at_raw)
+    if mode not in {"0", "1", "schedule"}:
+        mode = "0"
+    if mode == "schedule":
+        error = ""
+        if scheduled_at is None:
+            error = "schedule"
+        elif scheduled_at <= now:
+            error = "schedule-past"
+        if error:
+            target = (
+                f"/admin/{article_id}/edit?error={error}"
+                if article_id
+                else f"/admin/new?error={error}"
+            )
+            return RedirectResponse(target, status_code=303)
+    resolved_mode = {"0": "draft", "1": "publish", "schedule": "schedule"}[mode]
     with db() as conn, conn.cursor() as cur:
         if article_id:
-            cur.execute("SELECT id, body_html, published_at FROM articles WHERE id=%s", (article_id,))
+            cur.execute(
+                "SELECT id, body_html, published_at FROM articles WHERE id=%s", (article_id,)
+            )
             current = cur.fetchone()
             if current is None:
                 return RedirectResponse("/admin", status_code=303)
@@ -1153,7 +1315,9 @@ def save_article(
                 "VALUES (%s,%s,%s,%s,%s)",
                 (str(uuid.uuid4()), article_id, current["body_html"], str(user["user_id"]), now),
             )
-            published_at = current["published_at"] or (now if publish else None)
+            status, published_at = resolve_publication(
+                resolved_mode, current["published_at"], scheduled_at, now
+            )
             cur.execute(
                 "UPDATE articles SET title=%s, summary=%s, body_html=%s, cover_url=%s, "
                 "status=%s, published_at=%s, updated_at=%s WHERE id=%s",
@@ -1162,7 +1326,7 @@ def save_article(
                     summary.strip() or None,
                     clean_body,
                     cover_url.strip() or None,
-                    "published" if publish else "draft",
+                    status,
                     published_at,
                     now,
                     article_id,
@@ -1170,6 +1334,9 @@ def save_article(
             )
         else:
             article_id = str(uuid.uuid4())
+            status, published_at = resolve_publication(
+                resolved_mode, None, scheduled_at, now
+            )
             cur.execute(
                 "INSERT INTO articles (id, slug, title, summary, body_html, cover_url, status, "
                 "author_id, author_name, published_at, created_at, updated_at) "
@@ -1181,10 +1348,10 @@ def save_article(
                     summary.strip() or None,
                     clean_body,
                     cover_url.strip() or None,
-                    "published" if publish else "draft",
+                    status,
                     str(user["user_id"]),
                     str(user.get("name") or user.get("email") or "OSAP"),
-                    now if publish else None,
+                    published_at,
                     now,
                     now,
                 ),
@@ -1201,8 +1368,9 @@ def create_article(
     body: str = Form(""),
     cover_url: str = Form(""),
     publish: str = Form("0"),
+    publish_at: str = Form(""),
 ) -> RedirectResponse:
-    return save_article(request, None, title, summary, body, cover_url, publish == "1")
+    return save_article(request, None, title, summary, body, cover_url, publish, publish_at)
 
 
 @app.post("/admin/{article_id}/edit")
@@ -1214,8 +1382,11 @@ def update_article(
     body: str = Form(""),
     cover_url: str = Form(""),
     publish: str = Form("0"),
+    publish_at: str = Form(""),
 ) -> RedirectResponse:
-    return save_article(request, article_id, title, summary, body, cover_url, publish == "1")
+    return save_article(
+        request, article_id, title, summary, body, cover_url, publish, publish_at
+    )
 
 
 @app.get("/admin/media")

@@ -1,10 +1,19 @@
+from datetime import UTC, datetime
 from io import BytesIO
 
 from PIL import Image
 from starlette.requests import Request
 
 import app as blog_app
-from app import faq_schema_json, optimize_image, sanitize_html, slugify
+from app import (
+    BLOG_TZ,
+    faq_schema_json,
+    optimize_image,
+    parse_publish_at,
+    resolve_publication,
+    sanitize_html,
+    slugify,
+)
 
 
 def test_sanitize_keeps_formatting_and_drops_scripts() -> None:
@@ -61,6 +70,40 @@ def test_image_optimizer_converts_jpeg_to_webp() -> None:
 
 def test_slugify() -> None:
     assert slugify("Canción de prueba, número 1") == "cancion-de-prueba-numero-1"
+
+
+def test_sanitize_keeps_editor_colors_and_sizes() -> None:
+    raw = (
+        '<p><span style="color:#ff0000;font-size:large;position:fixed">'
+        "Texto</span></p>"
+    )
+    clean = sanitize_html(raw)
+    assert "color:#ff0000" in clean
+    assert "font-size:large" in clean
+    assert "position" not in clean
+
+
+def test_parse_publish_at_uses_blog_timezone() -> None:
+    parsed = parse_publish_at("2030-01-02T10:30")
+    expected = (
+        datetime(2030, 1, 2, 10, 30, tzinfo=BLOG_TZ)
+        .astimezone(UTC)
+        .replace(tzinfo=None)
+    )
+    assert parsed == expected
+    assert parse_publish_at("") is None
+    assert parse_publish_at("no-es-fecha") is None
+
+
+def test_resolve_publication_modes() -> None:
+    now = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+    live = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
+    future = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
+    assert resolve_publication("schedule", live, future, now) == ("published", future)
+    assert resolve_publication("publish", future, None, now) == ("published", now)
+    assert resolve_publication("publish", live, None, now) == ("published", live)
+    assert resolve_publication("draft", future, None, now) == ("draft", None)
+    assert resolve_publication("draft", live, None, now) == ("draft", live)
 
 
 def _request_with_cookies(cookie: str, origin: str | None = None) -> Request:

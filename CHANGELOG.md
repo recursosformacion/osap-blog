@@ -1,5 +1,14 @@
 # Changelog — OSAP Blog
 
+## 1.3.0 — 2026-12-12
+
+- Editor de texto: tamaño de letra y color, además de negrita, cursiva, títulos,
+  listas, enlaces e imágenes. El saneador conserva color, tamaño y alineación.
+- Publicación programada: fecha y hora locales, botón «Programar» y estado
+  «programado» en el panel. El artículo no aparece en portada, archivo, búsqueda,
+  feed, relacionados ni sitemap hasta la fecha indicada.
+- Los artículos publicados antiguos sin fecha siguen visibles.
+
 ## 1.2.1 — 2026-11-10
 
 - Cabecera móvil de tres filas (marca y sesión, navegación, búsqueda) y cabecera no fija en

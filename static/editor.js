@@ -72,6 +72,33 @@
     });
   });
 
+  const fontSizeSelect = document.getElementById("font-size");
+  if (fontSizeSelect) {
+    fontSizeSelect.addEventListener("change", () => {
+      const value = fontSizeSelect.value;
+      if (!value) return;
+      editor.focus();
+      document.execCommand("styleWithCSS", false, true);
+      document.execCommand("fontSize", false, value);
+      document.execCommand("styleWithCSS", false, false);
+      sync();
+      scheduleDraft();
+      fontSizeSelect.value = "";
+    });
+  }
+
+  const textColor = document.getElementById("text-color");
+  if (textColor) {
+    textColor.addEventListener("input", () => {
+      editor.focus();
+      document.execCommand("styleWithCSS", false, true);
+      document.execCommand("foreColor", false, textColor.value);
+      document.execCommand("styleWithCSS", false, false);
+      sync();
+      scheduleDraft();
+    });
+  }
+
   const alignImage = (className) => {
     editor.focus();
     const selection = window.getSelection();
@@ -275,6 +302,7 @@
   }
   const titleInput = document.getElementById("title");
   const summaryInput = document.getElementById("summary");
+  const publishAtInput = document.getElementById("publish_at");
   let draftTimer = 0;
 
   const collectDraft = () => ({
@@ -282,6 +310,7 @@
     title: titleInput ? titleInput.value : "",
     summary: summaryInput ? summaryInput.value : "",
     cover_url: coverInput ? coverInput.value : "",
+    publish_at: publishAtInput ? publishAtInput.value : "",
     body: editor.innerHTML,
   });
 
@@ -326,13 +355,14 @@
     if (titleInput) titleInput.value = draft.title || "";
     if (summaryInput) summaryInput.value = draft.summary || "";
     if (coverInput) coverInput.value = draft.cover_url || "";
+    if (publishAtInput) publishAtInput.value = draft.publish_at || "";
     editor.innerHTML = draft.body || "";
     showCover(draft.cover_url || "");
     sync();
     announce("Borrador local restaurado");
   };
 
-  [titleInput, summaryInput, coverInput].forEach((field) => {
+  [titleInput, summaryInput, coverInput, publishAtInput].forEach((field) => {
     if (field) field.addEventListener("input", scheduleDraft);
   });
   editor.addEventListener("input", scheduleDraft);

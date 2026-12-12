@@ -16,7 +16,16 @@
     {% for a in articles %}
       <tr>
         <td>{{ a.title }}</td>
-        <td><span class="status {{ a.status }}">{{ a.status }}</span></td>
+        <td>
+          {% if a.status == 'published' and a.published_at and a.published_at > now %}
+            <span class="status scheduled">programado</span><br><small>{{ a.published_at | local_label }}</small>
+          {% elif a.status == 'published' %}
+            <span class="status published">publicado</span>
+            {% if a.published_at %}<br><small>{{ a.published_at | local_label }}</small>{% endif %}
+          {% else %}
+            <span class="status draft">borrador</span>
+          {% endif %}
+        </td>
         <td>{{ a.updated_at.strftime('%d/%m/%Y %H:%M') }}</td>
         <td><a href="/admin/{{ a.id }}/edit">Editar</a></td>
       </tr>

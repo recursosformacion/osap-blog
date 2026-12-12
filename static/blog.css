@@ -225,3 +225,11 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
   .article-body figure.align-left, .article-body figure.align-right { float: none; max-width: 100%; margin: 1rem 0; }
 }
 
+
+.toolbar .tool-select{height:32px;border:1px solid #cbd2cb;border-radius:6px;background:#fff;font:inherit;font-size:13px;padding:0 6px}
+.toolbar .tool-color{display:inline-flex;align-items:center;justify-content:center;width:34px;height:32px;border:1px solid #cbd2cb;border-radius:6px;background:#fff;cursor:pointer}
+.toolbar .tool-color input{width:22px;height:22px;border:0;padding:0;background:transparent}
+.editor-side label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:4px 0}
+.editor-side input[type="datetime-local"]{width:100%;padding:8px;border:1px solid #c8d0c9;border-radius:7px;font:inherit;font-size:12px;background:#fff}
+.status.scheduled{background:#e8f0ff;color:#1e3a8a}
+.status.draft{background:#eef1ed;color:#475569}
