@@ -1,17 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Administración · Blog OSAP{% endblock %}
+{% block title %}Escritorio · Blog OSAP{% endblock %}
 {% block crumbs %} / Administración{% endblock %}
 {% block content %}
 <section class="page-head">
-  <div><p class="eyebrow">Blog</p><h1>Administración</h1><p class="lede">Artículos y comentarios.</p></div>
+  <div>
+    <p class="eyebrow">Escritorio</p>
+    <h1>Administración</h1>
+    <p class="lede">Revisa, crea y modera el contenido del blog.</p>
+  </div>
   <a class="btn primary" href="/admin/new">Nuevo artículo</a>
+</section>
+
+<nav class="admin-tabs" aria-label="Administración">
+  <a href="/admin" aria-current="page">Escritorio</a>
+  <a href="/admin/new">Nuevo artículo</a>
+  <a href="/admin/comments">Comentarios</a>
+</nav>
+
+<section class="stats-grid">
+  <div class="stat"><strong>{{ stats.total }}</strong><span>artículos</span></div>
+  <div class="stat"><strong>{{ stats.live }}</strong><span>publicados</span></div>
+  <div class="stat"><strong>{{ stats.scheduled }}</strong><span>programados</span></div>
+  <div class="stat"><strong>{{ stats.drafts }}</strong><span>borradores</span></div>
+  <div class="stat"><strong>{{ stats.pending_comments }}</strong><span>comentarios pendientes</span></div>
 </section>
 
 <section class="card">
   <h2>Artículos</h2>
   {% if articles %}
   <table>
-    <thead><tr><th>Título</th><th>Estado</th><th>Actualizado</th><th></th></tr></thead>
+    <thead><tr><th>Título</th><th>Estado</th><th>Actualizado</th><th>Acciones</th></tr></thead>
     <tbody>
     {% for a in articles %}
       <tr>
@@ -27,22 +45,47 @@
           {% endif %}
         </td>
         <td>{{ a.updated_at.strftime('%d/%m/%Y %H:%M') }}</td>
-        <td><a href="/admin/{{ a.id }}/edit">Editar</a></td>
+        <td>
+          <div class="table-actions">
+            <a href="/admin/{{ a.id }}/edit">Editar</a>
+            {% if a.status == 'published' and (not a.published_at or a.published_at <= now) %}
+              <a href="/blog/{{ a.slug }}">Ver</a>
+            {% endif %}
+            <form method="post" action="/admin/{{ a.id }}/delete"
+                  onsubmit="return confirm('¿Borrar este artículo? Esta acción no se puede deshacer.');">
+              <button class="btn danger" type="submit">Borrar</button>
+            </form>
+          </div>
+        </td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="hint">Sin artículos.</p>{% endif %}
+  {% else %}<p class="hint">Sin artículos. Crea el primero con «Nuevo artículo».</p>{% endif %}
 </section>
 
 <section class="card">
-  <h2>Comentarios pendientes</h2>
+  <div class="card-head">
+    <h2>Comentarios pendientes</h2>
+    <a href="/admin/comments?status=pending">Ver todos</a>
+  </div>
   {% for c in comments %}
     <div class="moderation">
       <p><strong>{{ c.user_name }}</strong> en <a href="/blog/{{ c.slug }}">{{ c.title }}</a></p>
       <p>{{ c.body }}</p>
-      <form method="post" action="/admin/comments/{{ c.id }}/approved"><button class="btn secondary" type="submit">Aprobar</button></form>
-      <form method="post" action="/admin/comments/{{ c.id }}/rejected"><button class="btn danger" type="submit">Rechazar</button></form>
+      <form method="post" action="/admin/comments/{{ c.id }}/approved">
+        <input type="hidden" name="next" value="/admin">
+        <button class="btn secondary" type="submit">Aprobar</button>
+      </form>
+      <form method="post" action="/admin/comments/{{ c.id }}/rejected">
+        <input type="hidden" name="next" value="/admin">
+        <button class="btn danger" type="submit">Rechazar</button>
+      </form>
+      <form method="post" action="/admin/comments/{{ c.id }}/delete"
+            onsubmit="return confirm('¿Borrar este comentario?');">
+        <input type="hidden" name="next" value="/admin">
+        <button class="btn danger" type="submit">Borrar</button>
+      </form>
     </div>
   {% else %}<p class="hint">No hay comentarios pendientes.</p>{% endfor %}
 </section>

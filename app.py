@@ -52,7 +52,7 @@ from pymysql.cursors import DictCursor
 from share_icons import share_targets
 
 BASE_DIR = Path(__file__).resolve().parent
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 
 
 def _load_config() -> dict[str, Any]:
@@ -1216,13 +1216,75 @@ def admin(request: Request) -> HTMLResponse:
         cur.execute("SELECT * FROM articles ORDER BY updated_at DESC")
         articles = cur.fetchall()
         cur.execute(
+            "SELECT COUNT(*) AS total, "
+            "COALESCE(SUM(status='draft'), 0) AS drafts, "
+            "COALESCE(SUM(status='published' AND (published_at IS NULL OR published_at <= UTC_TIMESTAMP())), 0) AS live, "
+            "COALESCE(SUM(status='published' AND published_at > UTC_TIMESTAMP()), 0) AS scheduled "
+            "FROM articles"
+        )
+        stats = dict(cur.fetchone())
+        cur.execute(
+            "SELECT COUNT(*) AS total FROM comments WHERE status='pending'"
+        )
+        stats["pending_comments"] = int(cur.fetchone()["total"])
+        cur.execute(
             "SELECT c.*, a.title, a.slug FROM comments c JOIN articles a ON a.id=c.article_id "
-            "WHERE c.status='pending' ORDER BY c.created_at"
+            "WHERE c.status='pending' ORDER BY c.created_at DESC LIMIT 20"
         )
         comments = cur.fetchall()
     return render(
-        request, "admin.html", articles=articles, comments=comments, now=utcnow()
+        request,
+        "admin.html",
+        articles=articles,
+        comments=comments,
+        stats=stats,
+        now=utcnow(),
     )
+
+
+@app.get("/admin/comments", response_class=HTMLResponse)
+def admin_comments(request: Request, status: str = "all") -> HTMLResponse:
+    user = current_user(request)
+    if not user:
+        return _login_redirect("/admin/comments")
+    if not can_edit(user):
+        return render(request, "forbidden.html", status_code=403)
+    selected = status if status in {"pending", "approved", "rejected"} else "all"
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("SELECT status, COUNT(*) AS total FROM comments GROUP BY status")
+        counts = {"pending": 0, "approved": 0, "rejected": 0}
+        for row in cur.fetchall():
+            counts[str(row["status"])] = int(row["total"])
+        where = "" if selected == "all" else "WHERE c.status=%s"
+        params: list[Any] = [] if selected == "all" else [selected]
+        cur.execute(
+            "SELECT c.*, a.title, a.slug FROM comments c "
+            "JOIN articles a ON a.id=c.article_id "
+            f"{where} ORDER BY c.created_at DESC LIMIT 200",
+            params,
+        )
+        comments = cur.fetchall()
+    return render(
+        request,
+        "comments.html",
+        comments=comments,
+        counts=counts,
+        selected=selected,
+        total_comments=sum(counts.values()),
+    )
+
+
+@app.post("/admin/{article_id}/delete")
+def delete_article(request: Request, article_id: str) -> RedirectResponse:
+    user = current_user(request)
+    if not user:
+        return _login_redirect("/admin")
+    if not can_edit(user):
+        return render(request, "forbidden.html", status_code=403)
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM articles WHERE id=%s", (article_id,))
+        conn.commit()
+    return RedirectResponse("/admin", status_code=303)
 
 
 @app.get("/admin/new", response_class=HTMLResponse)
@@ -1489,16 +1551,40 @@ def media(media_id: str) -> FileResponse:
 
 
 @app.post("/admin/comments/{comment_id}/{decision}")
-def moderate_comment(request: Request, comment_id: str, decision: str) -> RedirectResponse:
+def moderate_comment(
+    request: Request,
+    comment_id: str,
+    decision: str,
+    next: str = Form("/admin"),
+) -> RedirectResponse:
     user = current_user(request)
+    target = _safe_local_redirect(next, "/admin")
     if not user:
-        return _login_redirect("/admin")
+        return _login_redirect(target)
     if not can_edit(user) or decision not in {"approved", "rejected"}:
-        return RedirectResponse("/admin", status_code=303)
+        return RedirectResponse(target, status_code=303)
     with db() as conn, conn.cursor() as cur:
         cur.execute("UPDATE comments SET status=%s WHERE id=%s", (decision, comment_id))
         conn.commit()
-    return RedirectResponse("/admin", status_code=303)
+    return RedirectResponse(target, status_code=303)
+
+
+@app.post("/admin/comments/{comment_id}/delete")
+def delete_comment(
+    request: Request,
+    comment_id: str,
+    next: str = Form("/admin/comments"),
+) -> RedirectResponse:
+    user = current_user(request)
+    target = _safe_local_redirect(next, "/admin/comments")
+    if not user:
+        return _login_redirect(target)
+    if not can_edit(user):
+        return render(request, "forbidden.html", status_code=403)
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM comments WHERE id=%s", (comment_id,))
+        conn.commit()
+    return RedirectResponse(target, status_code=303)
 
 
 

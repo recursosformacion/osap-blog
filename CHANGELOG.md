@@ -1,5 +1,16 @@
 # Changelog — OSAP Blog
 
+## 1.4.0 — 2026-12-12
+
+- Escritorio de administración: contadores de artículos (publicados, programados,
+  borradores) y comentarios pendientes, tabla de artículos con editar/ver/borrar y
+  comentarios pendientes moderables.
+- Borrado de artículos con confirmación (comentarios y revisiones en cascada).
+- Página `/admin/comments` con filtros por estado, aprobar/rechazar y borrar
+  comentarios.
+- `/admin` y sus subpáginas redirigen a `/login`; los roles con permiso de edición
+  se configuran en `editor.roles` (producción: admin/editor).
+
 ## 1.3.1 — 2026-12-12
 
 - `/admin`, alta y edición redirigen a `/login` (auth OSAP) cuando no hay sesión;

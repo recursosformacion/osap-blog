@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Comentarios · Blog OSAP{% endblock %}
+{% block crumbs %} / <a href="/admin">Administración</a> / Comentarios{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Moderación</p>
+    <h1>Comentarios</h1>
+    <p class="lede">{{ total_comments }} comentarios en total.</p>
+  </div>
+  <a class="btn secondary" href="/admin">Volver al escritorio</a>
+</section>
+
+<nav class="admin-tabs" aria-label="Administración">
+  <a href="/admin">Escritorio</a>
+  <a href="/admin/new">Nuevo artículo</a>
+  <a href="/admin/comments" aria-current="page">Comentarios</a>
+</nav>
+
+<nav class="filter-tabs" aria-label="Filtrar comentarios">
+  <a href="/admin/comments" class="{% if selected == 'all' %}active{% endif %}">Todos ({{ total_comments }})</a>
+  <a href="/admin/comments?status=pending" class="{% if selected == 'pending' %}active{% endif %}">Pendientes ({{ counts.pending }})</a>
+  <a href="/admin/comments?status=approved" class="{% if selected == 'approved' %}active{% endif %}">Aprobados ({{ counts.approved }})</a>
+  <a href="/admin/comments?status=rejected" class="{% if selected == 'rejected' %}active{% endif %}">Rechazados ({{ counts.rejected }})</a>
+</nav>
+
+<section class="card">
+  {% if comments %}
+  <table>
+    <thead><tr><th>Fecha</th><th>Autor</th><th>Artículo</th><th>Comentario</th><th>Estado</th><th>Acciones</th></tr></thead>
+    <tbody>
+    {% for c in comments %}
+      <tr>
+        <td>{{ c.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+        <td>{{ c.user_name }}</td>
+        <td><a href="/blog/{{ c.slug }}">{{ c.title }}</a></td>
+        <td class="comment-cell">{{ c.body | truncate(180) }}</td>
+        <td><span class="status {{ c.status }}">{{ c.status }}</span></td>
+        <td>
+          <div class="table-actions">
+            {% if c.status != 'approved' %}
+            <form method="post" action="/admin/comments/{{ c.id }}/approved">
+              <input type="hidden" name="next" value="/admin/comments?status={{ selected }}">
+              <button class="btn secondary" type="submit">Aprobar</button>
+            </form>
+            {% endif %}
+            {% if c.status != 'rejected' %}
+            <form method="post" action="/admin/comments/{{ c.id }}/rejected">
+              <input type="hidden" name="next" value="/admin/comments?status={{ selected }}">
+              <button class="btn danger" type="submit">Rechazar</button>
+            </form>
+            {% endif %}
+            <form method="post" action="/admin/comments/{{ c.id }}/delete"
+                  onsubmit="return confirm('¿Borrar este comentario?');">
+              <input type="hidden" name="next" value="/admin/comments?status={{ selected }}">
+              <button class="btn danger" type="submit">Borrar</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">No hay comentarios con este filtro.</p>{% endif %}
+</section>
+{% endblock %}
