@@ -181,6 +181,32 @@ def test_session_user_rejects_revoked_or_invalid_access_token(monkeypatch) -> No
     assert blog_app.session_user(request) is None
 
 
+def test_session_user_falls_back_to_osap_sso_when_handoff_access_token_expires(monkeypatch) -> None:
+    signed_session = blog_app._session_payload(
+        {"user_id": "user-1", "roles": ["admin"]}
+    )
+    request = _request_with_cookies(
+        f"{blog_app.SESSION_COOKIE}={signed_session}; "
+        f"{blog_app.COOKIE}=expired-access-token; "
+        f"{blog_app.SSO_COOKIE}=valid-sso-cookie"
+    )
+    monkeypatch.setattr(blog_app, "public_user", lambda _token: None)
+    monkeypatch.setattr(
+        blog_app,
+        "sso_user",
+        lambda cookie: (
+            {"user_id": "user-1", "roles": ["admin"], "name": "Miguel", "email": "m@example.org"}
+            if cookie == "valid-sso-cookie"
+            else None
+        ),
+    )
+
+    user = blog_app.session_user(request)
+    assert user is not None
+    assert user["user_id"] == "user-1"
+    assert user["roles"] == ["admin"]
+
+
 def test_blog_session_handoff_is_post_only() -> None:
     routes = [route for route in blog_app.app.routes if getattr(route, "path", None) == "/auth/session"]
     assert len(routes) == 1

@@ -112,6 +112,8 @@ MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 COOKIE = "osap_blog_token"
 REFRESH_COOKIE = "osap_blog_refresh"
 SESSION_COOKIE = "osap_blog_session"
+SSO_COOKIE = "osap_sso"
+_UNSET = object()
 _configured_session_secret = (
     os.environ.get("OSAP_BLOG_SESSION_SECRET")
     or CONFIG["server"].get("session_secret")
@@ -686,6 +688,38 @@ def _session_payload(user: dict[str, Any]) -> str:
     return f"{raw.decode()}.{signature}"
 
 
+def sso_user(sso_cookie: str) -> dict[str, Any] | None:
+    """Valida la cookie compartida `osap_sso` (24h) contra `osap-auth`."""
+    if not sso_cookie:
+        return None
+    try:
+        response = httpx.get(
+            f"{AUTH_BASE}/auth/session",
+            cookies={SSO_COOKIE: sso_cookie},
+            timeout=5.0,
+        )
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    if (
+        not isinstance(data, dict)
+        or data.get("authenticated") is not True
+        or not data.get("user_id")
+    ):
+        return None
+    return {
+        "user_id": str(data["user_id"]),
+        "roles": list(data.get("roles") or []),
+        "name": data.get("name"),
+        "email": data.get("email"),
+    }
+
+
 def session_user(request: Request) -> dict[str, Any] | None:
     raw = request.cookies.get(SESSION_COOKIE, "")
     if not raw or "." not in raw:
@@ -709,7 +743,14 @@ def session_user(request: Request) -> dict[str, Any] | None:
     # The signed cookie is only a short-lived session hint, never an authority
     # for roles or account status. Revalidate the access token with Auth on
     # every request so role changes and revoked sessions take effect promptly.
+    # If the 15-minute access token from an OSAP handoff expired, fall back to
+    # validating the shared 24h `osap_sso` cookie with Auth (which still checks
+    # DB revocation and fresh roles).
     fresh_user = public_user(token_for(request))
+    if not fresh_user:
+        sso_cookie = request.cookies.get(SSO_COOKIE, "")
+        if sso_cookie:
+            fresh_user = sso_user(sso_cookie)
     if not fresh_user or str(fresh_user.get("user_id")) != str(user["user_id"]):
         return None
     return fresh_user
@@ -728,7 +769,16 @@ def set_session(response: Response, user: dict[str, Any]) -> None:
 
 
 def current_user(request: Request) -> dict[str, Any] | None:
-    return session_user(request) or public_user(token_for(request))
+    cached = getattr(request.state, "blog_current_user", _UNSET)
+    if cached is not _UNSET:
+        return cached
+    user = (
+        session_user(request)
+        or public_user(token_for(request))
+        or sso_user(request.cookies.get(SSO_COOKIE, ""))
+    )
+    request.state.blog_current_user = user
+    return user
 
 
 @contextmanager
@@ -800,6 +850,12 @@ async def renew_blog_session(request: Request, call_next):
                 renewed = candidate
                 request.state.blog_token = candidate["access_token"]
                 request.state.blog_refresh = candidate["refresh_token"]
+    if not renewed_user:
+        sso_cookie = request.cookies.get(SSO_COOKIE, "")
+        if sso_cookie:
+            renewed_user = sso_user(sso_cookie)
+            if renewed_user:
+                request.state.blog_current_user = renewed_user
     response = await call_next(request)
     if renewed:
         set_cookie(
